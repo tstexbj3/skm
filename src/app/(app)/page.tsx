@@ -132,7 +132,7 @@ export default async function DashboardPage() {
 
   const pending = [
     { key: "pendingSlips", href: "/line-slips", icon: MessageSquareText, count: countOf(slipsRes) },
-    { key: "pendingBills", href: "/billing", icon: FileText, count: countOf(sentRes) },
+    { key: "pendingBills", href: "/approvals", icon: FileText, count: countOf(sentRes) },
     { key: "pendingPayments", href: "/payments", icon: Wallet, count: countOf(recordedRes) },
     { key: "pendingExpenses", href: "/expenses", icon: Receipt, count: countOf(pendExpRes) },
     { key: "pendingMoveouts", href: "/moveouts", icon: LogOut, count: countOf(moveoutRes) },

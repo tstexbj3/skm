@@ -15,7 +15,23 @@
     "reports": "Reports",
     "hr": "HR / Salary",
     "approvals": "Approvals",
-    "settings": "Settings"
+    "settings": "Settings",
+    "manual": "Manual"
+  },
+  "approvals": {
+    "title": "Approvals",
+    "subtitle": "{count} items waiting for your decision",
+    "allClear": "Nothing waiting for approval 🎉",
+    "sectionSlips": "{count} LINE slips to handle",
+    "slipsHint": "Slips the system could not match to a room — tap to record or reject them",
+    "sectionBills": "Bills sent, awaiting approval",
+    "sectionPayments": "Payments awaiting approval",
+    "sectionExpenses": "Expenses awaiting approval",
+    "sectionMoveouts": "Move-outs awaiting approval",
+    "goMoveouts": "Handle",
+    "moveoutHint": "A move-out needs its deductions reviewed first, so it is approved on the move-outs page",
+    "approve": "Approve",
+    "emptySection": "Nothing here"
   },
   "login": {
     "title": "Sign in",

@@ -849,6 +849,7 @@ async function setStatus(
   if (!data || data.length === 0) return { error: "not_allowed" };
   revalidatePath(`/billing/${id}`);
   revalidatePath("/billing");
+  revalidatePath("/approvals");
   return { ok: true };
 }
 

@@ -36,4 +36,5 @@ export const NAV_ITEMS: NavItem[] = [
   { key: "hr", href: "/hr", icon: "Briefcase", ownerOnly: true },
   { key: "approvals", href: "/approvals", icon: "CheckCircle2", ownerOnly: true },
   { key: "settings", href: "/settings", icon: "SlidersHorizontal" },
+  { key: "manual", href: "/manual", icon: "BookOpen" },
 ];

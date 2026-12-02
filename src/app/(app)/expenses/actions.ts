@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -51,6 +51,7 @@ export async function recordExpense(
   if (error) return { error: error.message };
 
   revalidatePath("/expenses");
+  revalidatePath("/approvals");
   return { ok: true };
 }
 
@@ -92,6 +93,7 @@ export async function approveExpense(
   if (!data || data.length === 0) return { error: "not_allowed" };
 
   revalidatePath("/expenses");
+  revalidatePath("/approvals");
   return { ok: true };
 }
 
@@ -117,5 +119,6 @@ export async function voidExpense(
   if (!data || data.length === 0) return { error: "not_allowed" };
 
   revalidatePath("/expenses");
+  revalidatePath("/approvals");
   return { ok: true };
 }

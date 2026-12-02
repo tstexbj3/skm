@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -50,6 +50,7 @@ export async function recordPayment(
   revalidatePath(`/billing/${bill_id}`);
   revalidatePath("/billing");
   revalidatePath("/payments");
+  revalidatePath("/approvals");
   return { ok: true };
 }
 
@@ -83,6 +84,7 @@ export async function approvePayment(
   revalidatePath(`/billing/${data[0].bill_id}`);
   revalidatePath("/billing");
   revalidatePath("/payments");
+  revalidatePath("/approvals");
   return { ok: true };
 }
 
@@ -111,5 +113,6 @@ export async function voidPayment(
   revalidatePath(`/billing/${data[0].bill_id}`);
   revalidatePath("/billing");
   revalidatePath("/payments");
+  revalidatePath("/approvals");
   return { ok: true };
 }
