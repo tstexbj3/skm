@@ -21,12 +21,40 @@ function num(v: FormDataEntryValue | null): number {
 
 type DB = Awaited<ReturnType<typeof createClient>>;
 
+/** Run an async job over items in parallel batches (keeps request bursts sane). */
+async function mapBatched<T, R>(
+  items: T[],
+  size: number,
+  fn: (item: T) => Promise<R>
+): Promise<R[]> {
+  const out: R[] = [];
+  for (let i = 0; i < items.length; i += size) {
+    out.push(...(await Promise.all(items.slice(i, i + size).map(fn))));
+  }
+  return out;
+}
+
+type UtilityRatesRow = {
+  electricity_unit_rate: string | number | null;
+  vat_rate: string | number | null;
+  water_person_rate: string | number | null;
+  electricity_min_charge: string | number | null;
+  meter_digits: number | null;
+} | null;
+
+/** Values identical for every bill in a bulk run — fetched once, passed in. */
+type SharedBillInputs = {
+  rates: UtilityRatesRow;
+  defaultAccountId: string | null;
+};
+
 /** Build + insert a DRAFT bill (shared by single + bulk generate). */
 async function createDraftBill(
   supabase: DB,
   userId: string,
   contractId: string,
-  billing_month: string
+  billing_month: string,
+  shared?: SharedBillInputs
 ): Promise<{ id?: string; error?: string; exists?: boolean }> {
   const { data: c } = await supabase
     .from("contracts")
@@ -50,15 +78,21 @@ async function createDraftBill(
   if (!contract?.room) return { error: "not_found" };
   const room = contract.room;
 
-  const { data: rates } = await supabase
-    .from("utility_rates")
-    .select(
-      "electricity_unit_rate, vat_rate, water_person_rate, electricity_min_charge, meter_digits"
-    )
-    .order("effective_from", { ascending: false })
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  let rates: UtilityRatesRow;
+  if (shared) {
+    rates = shared.rates;
+  } else {
+    const { data } = await supabase
+      .from("utility_rates")
+      .select(
+        "electricity_unit_rate, vat_rate, water_person_rate, electricity_min_charge, meter_digits"
+      )
+      .order("effective_from", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    rates = data;
+  }
   const elecRate = n(rates?.electricity_unit_rate);
   const vat = n(rates?.vat_rate);
   const waterPersonRate = n(rates?.water_person_rate ?? 100);
@@ -135,14 +169,20 @@ async function createDraftBill(
     lineItems: lineItemsTotal,
   });
 
-  const { data: defaultAccount } = await supabase
-    .from("payment_accounts")
-    .select("id")
-    .eq("active", true)
-    .order("sort_order", { ascending: true })
-    .order("created_at", { ascending: true })
-    .limit(1)
-    .maybeSingle();
+  let defaultAccountId: string | null;
+  if (shared) {
+    defaultAccountId = shared.defaultAccountId;
+  } else {
+    const { data: defaultAccount } = await supabase
+      .from("payment_accounts")
+      .select("id")
+      .eq("active", true)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    defaultAccountId = defaultAccount?.id ?? null;
+  }
 
   const { data: bill, error } = await supabase
     .from("bills")
@@ -173,7 +213,7 @@ async function createDraftBill(
       late_fee_amount: 0,
       other_charge_amount: 0,
       total_amount: total,
-      payment_account_id: defaultAccount?.id ?? null,
+      payment_account_id: defaultAccountId,
       created_by: userId,
     })
     .select("id")
@@ -331,11 +371,10 @@ async function refreshDraftBills(
     itemsByBill.set(it.bill_id, list);
   }
 
-  let updated = 0;
-  for (const b of bills) {
+  const results = await mapBatched(bills, 10, async (b): Promise<boolean> => {
     const contract = b.contract;
     const room = contract?.room;
-    if (!room) continue;
+    if (!room) return false;
 
     // Sync recurring charges onto the bill's line items: add new ones,
     // re-price renamed/changed ones, void those switched off or removed.
@@ -478,10 +517,7 @@ async function refreshDraftBills(
       elec_start !== n(b.elec_start) ||
       elec_amount !== n(b.elec_amount) ||
       total !== n(b.total_amount);
-    if (!changed) {
-      if (itemsChanged) updated++;
-      continue;
-    }
+    if (!changed) return itemsChanged;
 
     const { data, error } = await supabase
       .from("bills")
@@ -506,9 +542,9 @@ async function refreshDraftBills(
       .eq("id", b.id)
       .eq("status", "DRAFT")
       .select("id");
-    if ((!error && data && data.length) || itemsChanged) updated++;
-  }
-  return updated;
+    return (!error && !!data && data.length > 0) || itemsChanged;
+  });
+  return results.filter(Boolean).length;
 }
 
 /** Generate one DRAFT bill for a contract + month, then open it. */
@@ -560,15 +596,34 @@ export async function generateAllBills(
   const has = new Set((existing ?? []).map((b) => b.contract_id as string));
 
   let created = 0;
-  for (const c of contracts ?? []) {
-    if (has.has(c.id as string)) continue;
-    const res = await createDraftBill(
-      supabase,
-      user.id,
-      c.id as string,
-      billing_month
+  const missing = (contracts ?? []).filter((c) => !has.has(c.id as string));
+  if (missing.length) {
+    // Rates and the default account are the same for every bill — one fetch.
+    const { data: rates } = await supabase
+      .from("utility_rates")
+      .select(
+        "electricity_unit_rate, vat_rate, water_person_rate, electricity_min_charge, meter_digits"
+      )
+      .order("effective_from", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const { data: defaultAccount } = await supabase
+      .from("payment_accounts")
+      .select("id")
+      .eq("active", true)
+      .order("sort_order", { ascending: true })
+      .order("created_at", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    const shared: SharedBillInputs = {
+      rates: rates ?? null,
+      defaultAccountId: defaultAccount?.id ?? null,
+    };
+    const results = await mapBatched(missing, 8, (c) =>
+      createDraftBill(supabase, user.id, c.id as string, billing_month, shared)
     );
-    if (res.id) created++;
+    created = results.filter((r) => r.id).length;
   }
 
   const updated = await refreshDraftBills(supabase, user.id, billing_month);
