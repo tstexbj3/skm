@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { requireModule } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { signedUrl } from "@/lib/supabase/storage";
+import { signedUrls } from "@/lib/supabase/storage";
 import { PAYMENT_SLIPS_BUCKET } from "@/lib/buckets";
 import {
   PaymentsTable,
@@ -30,19 +30,21 @@ export default async function PaymentsPage() {
     bill: { id: string; room_number: string; payer_name: string } | null;
   }>;
 
-  const rows: PaymentListRow[] = await Promise.all(
-    raw.map(async (p) => ({
-      id: p.id,
-      amount: String(p.amount),
-      method: p.method,
-      status: p.status,
-      room: p.bill?.room_number ?? "—",
-      payer: p.bill?.payer_name ?? "—",
-      billId: p.bill?.id ?? "",
-      createdAt: p.created_at,
-      slipUrl: await signedUrl(PAYMENT_SLIPS_BUCKET, p.slip_image_url),
-    }))
+  const slipMap = await signedUrls(
+    PAYMENT_SLIPS_BUCKET,
+    raw.map((p) => p.slip_image_url)
   );
+  const rows: PaymentListRow[] = raw.map((p) => ({
+    id: p.id,
+    amount: String(p.amount),
+    method: p.method,
+    status: p.status,
+    room: p.bill?.room_number ?? "—",
+    payer: p.bill?.payer_name ?? "—",
+    billId: p.bill?.id ?? "",
+    createdAt: p.created_at,
+    slipUrl: p.slip_image_url ? slipMap.get(p.slip_image_url) ?? null : null,
+  }));
 
   const pendingRows = rows.filter((r) => r.status === "RECORDED");
   const otherRows = rows.filter((r) => r.status !== "RECORDED");

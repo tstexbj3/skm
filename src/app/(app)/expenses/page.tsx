@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { requireModule } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { signedUrl } from "@/lib/supabase/storage";
+import { signedUrls } from "@/lib/supabase/storage";
 import { EXPENSE_MEDIA_BUCKET } from "@/lib/buckets";
 import { RecordExpense } from "@/components/expenses/record-expense";
 import {
@@ -45,24 +45,26 @@ export default async function ExpensesPage() {
     } | null;
   }>;
 
-  const rows: ExpenseRow[] = await Promise.all(
-    raw.map(async (e) => ({
-      id: e.id,
-      category: e.category,
-      amount: String(e.amount),
-      description: e.description ?? "",
-      // A deposit-return expense knows its room only through the move-out,
-      // so resolve that before falling back to the common-area label.
-      room:
-        e.room?.room_number ??
-        e.moveout?.contract?.room?.room_number ??
-        (e.is_common_area ? t("commonArea") : "—"),
-      date: e.expense_date,
-      status: e.status,
-      billUrl: await signedUrl(EXPENSE_MEDIA_BUCKET, e.bill_image_url),
-      itemUrl: await signedUrl(EXPENSE_MEDIA_BUCKET, e.item_image_url),
-    }))
+  const mediaMap = await signedUrls(
+    EXPENSE_MEDIA_BUCKET,
+    raw.flatMap((e) => [e.bill_image_url, e.item_image_url])
   );
+  const rows: ExpenseRow[] = raw.map((e) => ({
+    id: e.id,
+    category: e.category,
+    amount: String(e.amount),
+    description: e.description ?? "",
+    // A deposit-return expense knows its room only through the move-out,
+    // so resolve that before falling back to the common-area label.
+    room:
+      e.room?.room_number ??
+      e.moveout?.contract?.room?.room_number ??
+      (e.is_common_area ? t("commonArea") : "—"),
+    date: e.expense_date,
+    status: e.status,
+    billUrl: e.bill_image_url ? mediaMap.get(e.bill_image_url) ?? null : null,
+    itemUrl: e.item_image_url ? mediaMap.get(e.item_image_url) ?? null : null,
+  }));
 
   const pending = rows.filter((r) => r.status === "PENDING_APPROVAL");
   const others = rows.filter((r) => r.status !== "PENDING_APPROVAL");

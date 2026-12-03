@@ -3,7 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { ArrowRight, MessageSquareText } from "lucide-react";
 import { requireOwner } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { signedUrl } from "@/lib/supabase/storage";
+import { signedUrls } from "@/lib/supabase/storage";
 import { EXPENSE_MEDIA_BUCKET, PAYMENT_SLIPS_BUCKET } from "@/lib/buckets";
 import { SentBills, type SentBillRow } from "@/components/approvals/sent-bills";
 import {
@@ -85,19 +85,21 @@ export default async function ApprovalsPage() {
     created_at: string;
     bill: { id: string; room_number: string; payer_name: string } | null;
   }>;
-  const payRows: PaymentListRow[] = await Promise.all(
-    paysRaw.map(async (p) => ({
-      id: p.id,
-      amount: String(p.amount),
-      method: p.method,
-      status: p.status,
-      room: p.bill?.room_number ?? "—",
-      payer: p.bill?.payer_name ?? "—",
-      billId: p.bill?.id ?? "",
-      createdAt: p.created_at,
-      slipUrl: await signedUrl(PAYMENT_SLIPS_BUCKET, p.slip_image_url),
-    }))
+  const slipMap = await signedUrls(
+    PAYMENT_SLIPS_BUCKET,
+    paysRaw.map((p) => p.slip_image_url)
   );
+  const payRows: PaymentListRow[] = paysRaw.map((p) => ({
+    id: p.id,
+    amount: String(p.amount),
+    method: p.method,
+    status: p.status,
+    room: p.bill?.room_number ?? "—",
+    payer: p.bill?.payer_name ?? "—",
+    billId: p.bill?.id ?? "",
+    createdAt: p.created_at,
+    slipUrl: p.slip_image_url ? slipMap.get(p.slip_image_url) ?? null : null,
+  }));
 
   const expRaw = (expRes.data ?? []) as unknown as Array<{
     id: string;
@@ -115,22 +117,24 @@ export default async function ApprovalsPage() {
     } | null;
   }>;
   const tExp = await getTranslations("expenses");
-  const expRows: ExpenseRow[] = await Promise.all(
-    expRaw.map(async (e) => ({
-      id: e.id,
-      category: e.category,
-      amount: String(e.amount),
-      description: e.description ?? "",
-      room:
-        e.room?.room_number ??
-        e.moveout?.contract?.room?.room_number ??
-        (e.is_common_area ? tExp("commonArea") : "—"),
-      date: e.expense_date,
-      status: e.status,
-      billUrl: await signedUrl(EXPENSE_MEDIA_BUCKET, e.bill_image_url),
-      itemUrl: await signedUrl(EXPENSE_MEDIA_BUCKET, e.item_image_url),
-    }))
+  const mediaMap = await signedUrls(
+    EXPENSE_MEDIA_BUCKET,
+    expRaw.flatMap((e) => [e.bill_image_url, e.item_image_url])
   );
+  const expRows: ExpenseRow[] = expRaw.map((e) => ({
+    id: e.id,
+    category: e.category,
+    amount: String(e.amount),
+    description: e.description ?? "",
+    room:
+      e.room?.room_number ??
+      e.moveout?.contract?.room?.room_number ??
+      (e.is_common_area ? tExp("commonArea") : "—"),
+    date: e.expense_date,
+    status: e.status,
+    billUrl: e.bill_image_url ? mediaMap.get(e.bill_image_url) ?? null : null,
+    itemUrl: e.item_image_url ? mediaMap.get(e.item_image_url) ?? null : null,
+  }));
 
   const moveouts = ((moRes.data ?? []) as unknown as Array<{
     id: string;
